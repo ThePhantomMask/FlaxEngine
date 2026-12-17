@@ -84,6 +84,16 @@ namespace Flax.Build
 
             [JsonPropertyName("Path")]
             public string PathProcessed;
+
+            /// <summary>
+            /// The version of the referenced project used by the build.
+            /// </summary>
+            public string Version;
+
+            /// <summary>
+            /// The oldest version of the referenced project that the used version is compatible with (see <see cref="ProjectInfo.CompatibleSince"/>). Null if not specified.
+            /// </summary>
+            public string CompatibleSince;
         }
 
         [JsonSourceGenerationOptions(IncludeFields = true)]
@@ -110,6 +120,17 @@ namespace Flax.Build
             public string Platform;
             public string Architecture;
             public string Configuration;
+
+            /// <summary>
+            /// The version of the project that contains the target.
+            /// </summary>
+            public string Version;
+
+            /// <summary>
+            /// The oldest version of the project that the built version is compatible with (see <see cref="ProjectInfo.CompatibleSince"/>). Null if not specified.
+            /// </summary>
+            public string CompatibleSince;
+
             public string VersionControlInfo;
             public string HotReloadPostfix;
             public BuildTargetBinaryModuleInfo[] BinaryModules;
@@ -156,6 +177,8 @@ namespace Flax.Build
                     {
                         ProjectPath = reference.Project.ProjectPath,
                         Path = Path.Combine(referenceOutputPath, reference.Target.Name + ".Build.json"),
+                        Version = reference.Project.Version?.ToString(),
+                        CompatibleSince = ProjectInfo.GetCompatibleSince(reference.Project)?.ToString(),
                     };
 
                     referenceInfo.ProjectPathProcessed = ProcessPath(referenceInfo.ProjectPath, projectPath);
@@ -996,6 +1019,8 @@ namespace Flax.Build
                     Platform = toolchain.Platform.Target.ToString(),
                     Architecture = toolchain.Architecture.ToString(),
                     Configuration = configuration.ToString(),
+                    Version = project.Version?.ToString(),
+                    CompatibleSince = ProjectInfo.GetCompatibleSince(project)?.ToString(),
                     VersionControlInfo = project.VersionControlInfo,
                     HotReloadPostfix = targetBuildOptions.HotReloadPostfix,
                     BinaryModules = new BuildTargetBinaryModuleInfo[buildData.BinaryModules.Length + targetBuildOptions.ExternalModules.Count],
@@ -1237,6 +1262,8 @@ namespace Flax.Build
                     Platform = platform.Target.ToString(),
                     Architecture = architecture.ToString(),
                     Configuration = configuration.ToString(),
+                    Version = project.Version?.ToString(),
+                    CompatibleSince = ProjectInfo.GetCompatibleSince(project)?.ToString(),
                     VersionControlInfo = project.VersionControlInfo,
                     HotReloadPostfix = targetBuildOptions.HotReloadPostfix,
                     BinaryModules = new BuildTargetBinaryModuleInfo[buildData.BinaryModules.Length + targetBuildOptions.ExternalModules.Count],
