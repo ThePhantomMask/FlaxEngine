@@ -26,6 +26,8 @@
 #include "Engine/Core/ObjectsRemovalService.h"
 #include "Engine/Core/Types/TimeSpan.h"
 #include "Engine/Core/Types/Stopwatch.h"
+#include "Engine/Core/Types/Version.h"
+#include "Engine/Core/Math/Math.h"
 #include "Engine/Content/Asset.h"
 #include "Engine/Content/Content.h"
 #include "Engine/Engine/EngineService.h"
@@ -339,7 +341,37 @@ void Scripting::InvokeOnUpdate(const Function<void()>& action)
     _objectsLocker.Unlock();
 }
 
-bool Scripting::LoadBinaryModules(const String& path, const String& projectFolderPath)
+namespace
+{
+    Version NormalizeVersion(const Version& v)
+    {
+        // Undefined components are the same as zero (eg. 1.4 == 1.4.0)
+        return Version(v.Major(), v.Minor(), Math::Max(v.Build(), 0), Math::Max(v.Revision(), 0));
+    }
+}
+
+int32 Scripting::CheckReferenceVersion(const Version& builtVersion, const Version& loadedVersion, const Version* compatibleSince)
+{
+    const Version built = NormalizeVersion(builtVersion);
+    const Version loaded = NormalizeVersion(loadedVersion);
+    if (loaded == built)
+        return 0;
+    if (loaded < built)
+    {
+        // Loaded version is older than the one used for the build so it might miss some of its features
+        return loaded.Major() == built.Major() ? 1 : 2;
+    }
+    Version boundary(loaded.Major(), 0, 0, 0);
+    if (compatibleSince)
+    {
+        const Version since = NormalizeVersion(*compatibleSince);
+        if (since <= loaded)
+            boundary = since;
+    }
+    return built >= boundary ? 0 : 2;
+}
+
+bool Scripting::LoadBinaryModules(const String& path, const String& projectFolderPath, const String& builtVersion, const String& referencedBy)
 {
     PROFILE_CPU_NAMED("LoadBinaryModules");
     PROFILE_MEM(Scripting);
@@ -392,6 +424,30 @@ bool Scripting::LoadBinaryModules(const String& path, const String& projectFolde
             LOG(Info, "Version: {}", versionControlInfo);
     }
 
+    // Check if the referenced project binaries are compatible with the version used to build the project that references it
+    if (builtVersion.HasChars())
+    {
+        Version built, loaded, compatibleSince;
+        const String loadedText = JsonTools::GetString(document, "Version", String::Empty);
+        const String compatibleSinceText = JsonTools::GetString(document, "CompatibleSince", String::Empty);
+        const bool hasCompatibleSince = compatibleSinceText.HasChars() && !Version::Parse(compatibleSinceText, &compatibleSince);
+        if (loadedText.HasChars() && !Version::Parse(builtVersion, &built) && !Version::Parse(loadedText, &loaded))
+        {
+            switch (CheckReferenceVersion(built, loaded, hasCompatibleSince ? &compatibleSince : nullptr))
+            {
+            case 1:
+                LOG(Warning, "Binary modules from {} have version {} which is older than version {} used to build {}. Recompile scripts to use the matching version.", path, loadedText, builtVersion, referencedBy);
+                break;
+            case 2:
+                if (hasCompatibleSince)
+                    LOG(Error, "Binary modules from {} have version {} (compatible since {}) which is not compatible with version {} used to build {}. Recompile scripts to use the matching version.", path, loadedText, compatibleSinceText, builtVersion, referencedBy);
+                else
+                    LOG(Error, "Binary modules from {} have version {} which is not compatible with version {} used to build {}. Recompile scripts to use the matching version.", path, loadedText, builtVersion, referencedBy);
+                break;
+            }
+        }
+    }
+
     // Load all references
     auto referencesMember = document.FindMember("References");
     if (referencesMember != document.MemberEnd() && referencesMember->value.IsArray())
@@ -415,7 +471,8 @@ bool Scripting::LoadBinaryModules(const String& path, const String& projectFolde
 
             String referenceProjectFolderPath = StringUtils::GetDirectoryName(referenceProjectPath);
 
-            if (LoadBinaryModules(referencePath, referenceProjectFolderPath))
+            const String referenceVersion = JsonTools::GetString(reference, "Version", String::Empty);
+            if (LoadBinaryModules(referencePath, referenceProjectFolderPath, referenceVersion, path))
             {
                 LOG(Error, "Failed to load reference.");
                 return true;
@@ -666,7 +723,7 @@ bool Scripting::Load()
 #endif
 
     // Load game binary modules
-    if (LoadBinaryModules(targetBuildInfo, Globals::ProjectFolder))
+    if (LoadBinaryModules(targetBuildInfo, Globals::ProjectFolder, String::Empty, String::Empty))
     {
         LOG(Error, "Failed to load Game assemblies.");
         return true;

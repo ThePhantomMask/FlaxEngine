@@ -8,6 +8,7 @@
 
 template<typename T, int32 MaxThreads>
 class ThreadLocal;
+struct Version;
 
 /// <summary>
 /// Embedded managed scripting runtime service.
@@ -231,13 +232,22 @@ public:
     static void ProcessBuildInfoPath(String& path, const String& projectFolderPath);
 
     /// <summary>
+    /// Checks if the version of a referenced project that is loaded is compatible with the version that was used when building the project that references it. Versions are compatible if the built version is not lower than the compatibleSince of the loaded version (or the same major version if not specified).
+    /// </summary>
+    /// <param name="builtVersion">The version of the referenced project that was used when building the project that references it.</param>
+    /// <param name="loadedVersion">The version of the referenced project that is loaded.</param>
+    /// <param name="compatibleSince">The oldest version that the loaded version is compatible with, or null if not specified. Ignored if higher than the loaded version.</param>
+    /// <returns>0 if versions are compatible, 1 if the loaded version is older than the built version but with the same major version, 2 if versions are incompatible.</returns>
+    static int32 CheckReferenceVersion(const Version& builtVersion, const Version& loadedVersion, const Version* compatibleSince);
+
+    /// <summary>
     /// Calls the given action on the next scripting update.
     /// </summary>
     /// <param name="action">The action to invoke.</param>
     static void InvokeOnUpdate(const Function<void()>& action);
 private:
 
-    static bool LoadBinaryModules(const String& path, const String& projectFolderPath);
+    static bool LoadBinaryModules(const String& path, const String& projectFolderPath, const String& builtVersion, const String& referencedBy);
 
     // Scripting Object API
     static void RegisterObject(ScriptingObject* obj);
